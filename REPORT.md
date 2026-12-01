@@ -101,8 +101,6 @@ D010,2026-09-09,21
 Your SQL query and its result:
 
 ```sql
-
-```
 WITH joined AS (
     SELECT borough, fare, distance_km
     FROM zones
@@ -117,6 +115,7 @@ SELECT
 FROM joined
 GROUP BY borough
 ORDER BY revenue DESC
+```
 ```
 borough,trips,revenue,avg_distance_km
 Central,39775,789523.04,5.38
