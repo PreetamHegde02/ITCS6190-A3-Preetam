@@ -1,14 +1,14 @@
 # Assignment #3: Report
 
-**Name:**
-**Student ID:**
-**Email:**
+**Name:*Preetam Manjunath Hegde*
+**Student ID:*801496859*
+**Email:*phegde4@charlotte.edu*
 
 ---
 
 ## Seed and commands
 
-Seed used for `datagen.py`:
+Seed used for `datagen.py`:801496859
 
 The commands you ran, in order:
 

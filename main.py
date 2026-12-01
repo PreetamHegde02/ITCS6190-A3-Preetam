@@ -13,7 +13,7 @@ import sys
 
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import (col, count, sum as ssum, avg, round as sround, to_date,
-                                   desc, row_number)
+                                   desc, expr, row_number)
 from pyspark.sql.types import (StructType, StructField, StringType, IntegerType, DoubleType,
                                TimestampType)
 from pyspark.sql.window import Window
@@ -70,8 +70,33 @@ def part1_clean(raw):
     DataFrame: rows_total, bad_time, bad_fare, removed, rows_kept.
     A row that breaks both rules counts in both bad_time and bad_fare, but once in removed.
     """
-    # TODO
-    return None, None
+    flagged = raw.withColumns({
+        "fare": expr("try_cast(fare AS DOUBLE)"),
+        "bad_time": expr("dropoff_ts <= pickup_ts"),
+    }).withColumn("bad_fare", expr("fare IS NULL"))
+
+    counts = flagged.selectExpr(
+        "count(*) AS rows_total",
+        "count_if(bad_time) AS bad_time",
+        "count_if(bad_fare) AS bad_fare",
+        "count_if(bad_time OR bad_fare) AS removed",
+    ).selectExpr("*", "rows_total - removed AS rows_kept")
+
+    clean = (
+        flagged
+        .where("NOT bad_time AND NOT bad_fare")
+        .drop("bad_time", "bad_fare")
+        .withColumns({
+            "day": expr("to_date(pickup_ts)"),
+            "duration_min": expr(
+                "(CAST(dropoff_ts AS BIGINT) - CAST(pickup_ts AS BIGINT)) / 60D"
+            ),
+        })
+    )
+
+    clean.write.mode("overwrite").parquet(f"{out_dir}/clean_trips")
+
+    return clean, counts
 
 
 # ---------------------------------------------------------------- Part 2a: zone revenue per day
@@ -81,8 +106,16 @@ def part2a_zone_revenue(clean, zones):
     Columns: day, zone_id, zone_name, trips, revenue (sum of fares, 2 decimals).
     One row per (day, zone) with at least one trip. Ordered by day, then zone_id.
     """
-    # TODO
-    return None
+    return (
+        clean
+        .join(zones, on=expr("pickup_zone = zone_id"), how="inner")
+        .groupBy("day", "zone_id", "zone_name")
+        .agg(
+            expr("count(*) AS trips"),
+            expr("round(sum(fare), 2) AS revenue"),
+        )
+        .orderBy("day", "zone_id")
+    )
 
 
 # ---------------------------------------------------------------- Part 2b: driver busiest day
@@ -94,7 +127,15 @@ def part2b_driver_busiest_day(clean):
     partitioned by driver and ordered by trips descending, day ascending.
     """
     # TODO
-    return None
+    return (
+        clean
+        .groupBy("driver_id", "day")
+        .agg(expr("count(*) AS trips"))
+        .groupBy("driver_id")
+        .agg(expr("min(struct(-trips AS neg_trips, day, trips)) AS best"))
+        .select("driver_id", "best.day", "best.trips")
+        .orderBy("driver_id")
+    )
 
 
 # ---------------------------------------------------------------- Part 3: Spark SQL
@@ -107,8 +148,26 @@ def part3_borough_sql(clean, zones):
     Then call .explain() on this result and on part 2a's result and compare the plans in
     your report.
     """
-    # TODO
-    return None
+    clean.createOrReplaceTempView("trips")
+    zones.createOrReplaceTempView("zones")
+
+    return spark.sql("""
+        WITH joined AS (
+            SELECT borough, fare, distance_km
+            FROM zones
+            INNER JOIN trips
+                ON zone_id = pickup_zone
+        )
+        SELECT
+            borough,
+            COUNT(*) AS trips,
+            ROUND(SUM(fare), 2) AS revenue,
+            ROUND(AVG(distance_km), 2) AS avg_distance_km
+        FROM joined
+        GROUP BY borough
+        ORDER BY revenue DESC
+    """)
+
 
 
 clean, counts = part1_clean(raw)
